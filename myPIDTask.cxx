@@ -29,11 +29,7 @@ using namespace constants::math;
 struct MyPIDTask
 {
     Configurable<std::string> cfgReferenceRootFile{"cfgReferenceRootFile", "MeanPtResults.root", "ROOT file containing reference mean pT"};
-    ConfigurableAxis cfgAxisCent{"cfgAxisCent", {0.0, 1.0, 5.0, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0}, "Centrality axis (percentile)"};
     Configurable<int> cfgCentralityChoice{"cfgCentralityChoice", 1, "Centrality estimator: 1=FT0C, 2=FT0M, 3=FDDM, 4=FV0A"};
-    Configurable<bool> cfgRunDataFluc{"cfgRunDataFluc", false, "Run DATA fluctuations (C2, subevent)"};
-    Configurable<std::string> cfgCCDBurl{"cfgCCDBurl", "https://alice-ccdb.cern.ch", "ccdb url"};
-    Configurable<std::string> cfgCCDBUserPath{"cfgCCDBUserPath", "/Users/s/somadutt", "Base CCDB path"};
 
     static constexpr int KNEta = 9;
     static constexpr int KNCent = 8;
@@ -42,12 +38,8 @@ struct MyPIDTask
     inline static constexpr double ptEdges[KNPt + 1] = {0.0, 0.2, 0.3, 0.5, 0.7, 1.0, 2.0, 5.0, 10.0};
     // reference for <[pt]>
     std::unique_ptr<TProfile2D> referenceProfile;
-    std::unique_ptr<TProfile> referenceMeanPtA;
-    std::unique_ptr<TProfile> referenceMeanPtC;
     // reference for <n(pt)>
     std::unique_ptr<TProfile3D> referenceNPtProfile;
-    std::unique_ptr<TProfile2D> referenceNPtA;
-    std::unique_ptr<TProfile2D> referenceNPtC;
     
     std::unique_ptr<TProfile2D> referenceMeanPtASpecies;
     std::unique_ptr<TProfile2D> referenceMeanPtCSpecies;
@@ -95,36 +87,65 @@ struct MyPIDTask
     int getPtBin(double pt) const
     {
         for (int ipt = 0; ipt < KNPt; ++ipt) {
-
             if (pt >= ptEdges[ipt] &&
                 pt < ptEdges[ipt + 1]) {
 
                 return ipt;
             }
         }
-
-        return -1;
-    }
-    
-    // to convert percentages of centrality to an index centrality
-    int getCentralityIndex(float cent) const
-    {
-        const double edges[9] = {
-            0., 1., 5., 10., 20.,
-            40., 60., 80., 100.
-        };
-
-        for (int i = 0; i < KNCent; ++i) {
-            if (cent >= edges[i] && cent < edges[i + 1]) {
-                return i;
-            }
-        }
-
         return -1;
     }
 
     inline static const std::vector<float> etaLw = {-0.8, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6};
     inline static const std::vector<float> etaUp = {0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8};
+    static constexpr int numEtaRanges = 3;
+    inline static constexpr float etaLwA[numEtaRanges] = {-0.8, -0.8, -0.8};
+    inline static constexpr float etaUpA[numEtaRanges] = {-0.05, -0.1, -0.2};
+    inline static constexpr float etaLwB[numEtaRanges] = {0.05, 0.1, 0.2};
+    inline static constexpr float etaUpB[numEtaRanges] = {0.8, 0.8, 0.8};
+    static constexpr int numSpeciesComb = 10;
+    std::shared_ptr<TProfile3D> Tnum[numEtaRanges][2];
+    std::shared_ptr<TProfile2D> TmeanPt[numEtaRanges][2];
+    std::shared_ptr<TProfile3D> TmeanNPt[numEtaRanges][2];
+    std::unique_ptr<TProfile2D> refMeanPt[numEtaRanges][2];
+    std::unique_ptr<TProfile3D> refMeanNPt[numEtaRanges][2];
+    std::shared_ptr<TProfile3D> TnumSigma[numEtaRanges][2][numSpeciesComb];
+    std::shared_ptr<TProfile2D> TmeanNPtComb[numEtaRanges][2][numSpeciesComb][2];
+    std::unique_ptr<TProfile2D> refMeanNPtComb[numEtaRanges][2][numSpeciesComb][2];
+    // Species in subevent a
+    inline static constexpr int speciesA[numSpeciesComb] = {
+        kPiAllIdx,
+        kPiAllIdx,
+        kPiAllIdx,
+        kPiAllIdx,
+        kKaAllIdx,
+        kKaAllIdx,
+        kKaAllIdx,
+        kPrAllIdx,
+        kPrAllIdx,
+        kInclusiveIdx
+    };
+    // Species in subevent b
+    inline static constexpr int speciesB[numSpeciesComb] = {
+        kPiAllIdx,
+        kKaAllIdx,
+        kPrAllIdx,
+        kInclusiveIdx,
+        kKaAllIdx,
+        kPrAllIdx,
+        kInclusiveIdx,
+        kPrAllIdx,
+        kInclusiveIdx,
+        kInclusiveIdx
+    };
+
+    // Names for the particle combinations
+    inline static constexpr const char* speciesCombNames[numSpeciesComb] = {
+        "PiPi", "PiKa", "PiPr", "PiH",
+        "KaKa", "KaPr", "KaH",
+        "PrPr", "PrH", "HH"
+    };
+
     //using MyCollisions = soa::Join<aod::Collisions, aod::CentFT0Cs, aod::PVMults, aod::MultsGlobal>;
     //using MyTracks = soa::Join<aod::Tracks, aod::TracksExtra, aod::pidTPCFullPi, aod::pidTPCFullPr, aod::pidTPCFullKa, aod::pidTOFbeta, aod::pidTOFFullKa, aod::pidTOFFullPr, aod::TrackSelection, aod::pidTOFFullPi>;
     using GeneralCollisions = soa::Join<aod::Collisions, aod::EvSels, aod::Mults, aod::FT0sCorrected, aod::CentFT0Cs, aod::CentFT0Ms, aod::CentFDDMs, aod::CentFV0As, aod::CentNTPVs>;
@@ -297,15 +318,85 @@ struct MyPIDTask
       
     // for v0 calculation
     // Numerator: <delta nA(pT) delta[pT]C>
-    // for kinclusive
-    histos.add("Prof_v0Numerator", "v0 numerator;Centrality (%);pT (GeV/c);Covariance", kTProfile2D, {{101, -0.5, 100.5}, ptAxis});
-    histos.add("Prof_v0MeanNPt", "Mean nA(pT);Centrality (%);pT (GeV/c);<nA(pT)>", kTProfile2D, {{101, -0.5, 100.5}, ptAxis});
     histos.add("Prof_v0Denominator","C2sub;Centrality (%);C2sub (GeV/c)^{2}",kTProfile, {{101, -0.5, 100.5}});
     // for all species
     histos.add("Prof_v0Numerator_Species", "v0 numerator per species;Centrality (%);Particle species;pT (GeV/c)", kTProfile3D, {{101, -0.5, 100.5}, {KNsp, -0.5, KNsp - 0.5}, ptAxis});
     histos.add("Prof_v0MeanNPt_Species", "Mean nA(pT) per species;Centrality (%);Particle species;pT (GeV/c)", kTProfile3D, {{101, -0.5, 100.5}, {KNsp, -0.5, KNsp - 0.5}, ptAxis});
+    for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+        for (int idir = 0; idir < 2; ++idir) {
+            std::string name = "Tnum/Gap"
+                          + std::to_string(ieta)
+                          + "/" + (idir == 0 ? "ab" : "ba");
+
+            Tnum[ieta][idir] = histos.add<TProfile3D>(
+                name.c_str(),
+                "v0 numerator;Centrality (%);Particle species;pT (GeV/c)",
+                kTProfile3D,
+                {{101, -0.5, 100.5},
+                {KNsp, -0.5, static_cast<double>(KNsp) - 0.5},
+                ptAxis});
+         }
+    }
+    for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+        for (int isub = 0; isub < 2; ++isub) {
+            std::string suffix = "/Gap"
+                            + std::to_string(ieta)
+                            + "/" + (isub == 0 ? "a" : "b");
+
+            TmeanPt[ieta][isub] = histos.add<TProfile2D>(
+                ("TmeanPt" + suffix).c_str(),
+                "Mean pT;Centrality (%);Particle species",
+                kTProfile2D,
+                {{101, -0.5, 100.5},
+                {KNsp, -0.5, static_cast<double>(KNsp) - 0.5}});
+
+            TmeanNPt[ieta][isub] = histos.add<TProfile3D>(
+                ("TmeanNPt" + suffix).c_str(),
+                "Mean n(pT);Centrality (%);Particle species;pT (GeV/c)",
+                kTProfile3D,
+                {{101, -0.5, 100.5},
+                {KNsp, -0.5, static_cast<double>(KNsp) - 0.5},
+                ptAxis});
+        }
+    }
+    for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+        for (int idir = 0; idir < 2; ++idir) {
+            for (int icomb = 0; icomb < numSpeciesComb; ++icomb) {
+                std::string suffix = "/Gap"
+                    + std::to_string(ieta)
+                    + "/" + (idir == 0 ? "ab" : "ba")
+                    + "/" + speciesCombNames[icomb];
+
+                // Spectral covariance
+                TnumSigma[ieta][idir][icomb] =
+                    histos.add<TProfile3D>(
+                        ("TnumSigma" + suffix).c_str(),
+                        "Spectral covariance;Centrality (%);p_{T,a} (GeV/c);p_{T,b} (GeV/c)",
+                        kTProfile3D,
+                        {{101, -0.5, 100.5},
+                        ptAxis,
+                        ptAxis});
+
+                // Reference spectra for a and b
+                for (int isub = 0; isub < 2; ++isub) {
+
+                    std::string refName = "TmeanNPtComb"
+                        + suffix
+                        + "/" + (isub == 0 ? "a" : "b");
+
+                    TmeanNPtComb[ieta][idir][icomb][isub] =
+                        histos.add<TProfile2D>(
+                            refName.c_str(),
+                            "Mean n(pT);Centrality (%);p_{T} (GeV/c)",
+                            kTProfile2D,
+                            {{101, -0.5, 100.5}, ptAxis});
+                }
+            }
+        }
+    }
+
       
-      if (doprocessFluc) {
+    if (doprocessFluc) {
 
           // Open the ROOT file from the mean pT calculation
           std::unique_ptr<TFile> referenceFile(
@@ -402,80 +493,6 @@ struct MyPIDTask
 
               referenceNPtProfile->SetDirectory(nullptr);
           
-          auto* meanPtA = referenceFile->Get<TProfile>(
-                      "my-p-i-d-task/Prof_MeanpT_Cent_EtaA"
-                  );
-
-                  auto* meanPtC = referenceFile->Get<TProfile>(
-                      "my-p-i-d-task/Prof_MeanpT_Cent_EtaC"
-                  );
-
-                  if (!meanPtA || !meanPtC) {
-                      throw std::runtime_error(
-                          "Cannot find subevent mean pT references"
-                      );
-                  }
-
-                  if (meanPtA->GetNbinsX() != 101 ||
-                      meanPtC->GetNbinsX() != 101) {
-                      throw std::runtime_error(
-                          "Incorrect subevent mean pT reference binning"
-                      );
-                  }
-
-                  referenceMeanPtA.reset(
-                      static_cast<TProfile*>(
-                          meanPtA->Clone("referenceMeanPtA")
-                      )
-                  );
-
-                  referenceMeanPtC.reset(
-                      static_cast<TProfile*>(
-                          meanPtC->Clone("referenceMeanPtC")
-                      )
-                  );
-
-                  referenceMeanPtA->SetDirectory(nullptr);
-                  referenceMeanPtC->SetDirectory(nullptr);
-
-                  auto* nPtA = referenceFile->Get<TProfile2D>(
-                      "my-p-i-d-task/Prof_nPt_Cent_PtA"
-                  );
-
-                  auto* nPtC = referenceFile->Get<TProfile2D>(
-                      "my-p-i-d-task/Prof_nPt_Cent_PtC"
-                  );
-
-                  if (!nPtA || !nPtC) {
-                      throw std::runtime_error(
-                          "Cannot find subevent n(pT) references"
-                      );
-                  }
-
-                  if (nPtA->GetNbinsX() != 101 ||
-                      nPtA->GetNbinsY() != KNPt ||
-                      nPtC->GetNbinsX() != 101 ||
-                      nPtC->GetNbinsY() != KNPt) {
-                      throw std::runtime_error(
-                          "Incorrect subevent n(pT) reference binning"
-                      );
-                  }
-
-                  referenceNPtA.reset(
-                      static_cast<TProfile2D*>(
-                          nPtA->Clone("referenceNPtA")
-                      )
-                  );
-
-                  referenceNPtC.reset(
-                      static_cast<TProfile2D*>(
-                          nPtC->Clone("referenceNPtC")
-                      )
-                  );
-
-                  referenceNPtA->SetDirectory(nullptr);
-                  referenceNPtC->SetDirectory(nullptr);
-          
           auto* meanPtASpecies = referenceFile->Get<TProfile2D>(
               "my-p-i-d-task/Prof_MeanpT_Cent_EtaA_Species"
           );
@@ -543,8 +560,64 @@ struct MyPIDTask
 
           referenceNPtASpecies->SetDirectory(nullptr);
           referenceNPtCSpecies->SetDirectory(nullptr);
+          // Load reference profiles for the three eta configurations
 
-      }
+        for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+
+            for (int isub = 0; isub < 2; ++isub) {
+
+                std::string suffix = "/Gap"
+                           + std::to_string(ieta)
+                           + "/" + (isub == 0 ? "a" : "b");
+
+                auto* hMeanPt = referenceFile->Get<TProfile2D>(
+                    ("my-p-i-d-task/TmeanPt" + suffix).c_str());
+
+                auto* hMeanNPt = referenceFile->Get<TProfile3D>(
+                    ("my-p-i-d-task/TmeanNPt" + suffix).c_str());
+
+                if (!hMeanPt || !hMeanNPt) {
+                    throw std::runtime_error(
+                        "Missing reference profiles for " + suffix);
+                }
+
+                refMeanPt[ieta][isub].reset(
+                    static_cast<TProfile2D*>(hMeanPt->Clone()));
+                refMeanNPt[ieta][isub].reset(
+                    static_cast<TProfile3D*>(hMeanNPt->Clone()));
+                refMeanPt[ieta][isub]->SetDirectory(nullptr);
+                refMeanNPt[ieta][isub]->SetDirectory(nullptr);
+            }
+        }
+                // Load reference spectra for particle combinations
+
+        for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+            for (int idir = 0; idir < 2; ++idir) {
+                for (int icomb = 0; icomb < numSpeciesComb; ++icomb) {
+                    for (int isub = 0; isub < 2; ++isub) {
+                        std::string name =
+                            "my-p-i-d-task/TmeanNPtComb/Gap"
+                            + std::to_string(ieta)
+                            + "/" + (idir == 0 ? "ab" : "ba")
+                            + "/" + speciesCombNames[icomb]
+                            + "/" + (isub == 0 ? "a" : "b");
+
+                        auto* h = referenceFile->Get<TProfile2D>(
+                            name.c_str());
+
+                        if (!h) {
+                            throw std::runtime_error(
+                                "Missing reference profile: " + name);
+                        }
+
+                        refMeanNPtComb[ieta][idir][icomb][isub].reset(
+                            static_cast<TProfile2D*>(h->Clone()));
+                        refMeanNPtComb[ieta][idir][icomb][isub]->SetDirectory(nullptr);
+                    }
+                }
+            }
+        }
+    }
   }
   void processBeforeSelection(GeneralCollisions::iterator const& coll, UnfilteredTracks const& tracks){
     //before event selection
@@ -600,6 +673,14 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
     double sumWi2pti1[KNsp][KNEta]{};
     // Counts in each pT bin for this collision
     double N[KNsp][KNEta][KNPt]{};
+    // for subevent A and C new method 
+    double nTracksA[numEtaRanges][KNsp]{};
+    double nTracksB[numEtaRanges][KNsp]{};
+    double sumPtA[numEtaRanges][KNsp]{};
+    double sumPtB[numEtaRanges][KNsp]{};
+    double NA[numEtaRanges][KNsp][KNPt]{};
+    double NB[numEtaRanges][KNsp][KNPt]{};
+
     histos.fill(HIST("AfterSelection/tracksize"), tracks.size());
     histos.fill(HIST("AfterSelection/multNtrackPV"), coll.multNTracksPV());
     histos.fill(HIST("AfterSelection/tracksize_PVtracks"), coll.multNTracksPV(), tracks.size());
@@ -621,6 +702,29 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
             isKa && sign < 0, isKa && sign > 0, isKa,
             isPr && sign < 0, isPr && sign > 0, isPr
         };
+        int iptGap = getPtBin(track.pt());
+        for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+            for (int isp = 0; isp < KNsp; ++isp) {
+                if (!isSpecies[isp])
+                continue;
+        // Subevent a
+                if (eta > etaLwA[ieta] && eta < etaUpA[ieta]) {
+                    nTracksA[ieta][isp] += 1.0;
+                    sumPtA[ieta][isp] += track.pt();
+                    if (iptGap >= 0 && iptGap < KNPt) {
+                        NA[ieta][isp][iptGap] += 1.0;
+                    }
+                }
+        // Subevent b
+                if (eta > etaLwB[ieta] && eta < etaUpB[ieta]) {
+                    nTracksB[ieta][isp] += 1.0;
+                    sumPtB[ieta][isp] += track.pt();
+                    if (iptGap >= 0 && iptGap < KNPt) {
+                    NB[ieta][isp][iptGap] += 1.0;
+                    }
+                }
+            }
+        }
         if (cent >= 10.0 && cent < 20.0) {
             histos.fill(HIST("ptInclusive"), pt);
             if (isPi)
@@ -666,30 +770,30 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
             histos.fill(HIST("phiPr"), track.phi());
             histos.fill(HIST("centPr"), cent);
         }
-    // calculate event mean [pt]
-    for (int isp = 0; isp < KNsp; ++isp) {
-        if (!isSpecies[isp])
-            continue;
-        for (int ieta = 0; ieta < KNEta; ++ieta) {
-            if (eta <= etaLw[ieta] || eta > etaUp[ieta])
+    // calculate event mean [pt], without Tnum 
+        for (int isp = 0; isp < KNsp; ++isp) {
+            if (!isSpecies[isp])
                 continue;
+            for (int ieta = 0; ieta < KNEta; ++ieta) {
+                if (eta <= etaLw[ieta] || eta > etaUp[ieta])
+                    continue;
             // for p11 (meanpt)
-            double pt = track.pt();
-            sumWi[isp][ieta] += w;
-            sumWipti[isp][ieta] += w * pt;
+                double pt = track.pt();
+                sumWi[isp][ieta] += w;
+                sumWipti[isp][ieta] += w * pt;
             // for p22
-            sumWi2[isp][ieta] += w * w;
-            sumWi2pti2[isp][ieta] += (w * w) * (pt * pt);
+                sumWi2[isp][ieta] += w * w;
+                sumWi2pti2[isp][ieta] += (w * w) * (pt * pt);
             // for p12
-            sumWi2pti1[isp][ieta] += (w * w) * pt;
+                sumWi2pti1[isp][ieta] += (w * w) * pt;
             // count number of particles in pt bins
-            int ipt = getPtBin(pt);
-            if (ipt >= 0 && ipt < KNPt) {
-                N[isp][ieta][ipt] += 1.0;
+                int ipt = getPtBin(pt);
+                if (ipt >= 0 && ipt < KNPt) {
+                    N[isp][ieta][ipt] += 1.0;
+                }
             }
         }
     }
-}
       // mean pt per ensemble, that is what the Tprofile does
       for (int ieta = 0; ieta < KNEta; ++ieta) {
           double nTracks = sumWi[kInclusiveIdx][ieta];
@@ -697,7 +801,6 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
               continue;
           for (int ipt = 0; ipt < KNPt; ++ipt) {
               double ptCenter = 0.5 * (ptEdges[ipt] + ptEdges[ipt + 1]);
-              double ptWidth = ptEdges[ipt + 1] - ptEdges[ipt];
               if (ieta == 0) {
                   for (int isp = 0; isp < KNsp; ++isp) {
                       double totalSpecies = sumWi[isp][ieta];
@@ -800,6 +903,61 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
               }
           }
       } 
+    // calculate for with the Tnum arrays
+    // loop over the eta ranges and species to store the mean pT and mean n(pT) values in the TProfile histograms
+    // calculate reference quantity <[pt]>, <n(pt)> 
+    for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+        for (int isp = 0; isp < KNsp; ++isp) {
+            double totalA = nTracksA[ieta][isp];
+            double totalB = nTracksB[ieta][isp];
+            if (totalA <= 0.0 || totalB <= 0.0)
+                continue;
+            double meanPtA = sumPtA[ieta][isp] / totalA;
+            double meanPtB = sumPtB[ieta][isp] / totalB;
+
+            TmeanPt[ieta][0]->Fill(cent, isp, meanPtA);
+            TmeanPt[ieta][1]->Fill(cent, isp, meanPtB);
+
+            for (int ipt = 0; ipt < KNPt; ++ipt) {
+                double ptCenter = 0.5 * (ptEdges[ipt] + ptEdges[ipt + 1]);
+                double nPtA = NA[ieta][isp][ipt] / totalA;
+                double nPtB = NB[ieta][isp][ipt] / totalB;
+
+                TmeanNPt[ieta][0]->Fill(cent, isp, ptCenter, nPtA);
+                TmeanNPt[ieta][1]->Fill(cent, isp, ptCenter, nPtB);
+            }
+        }
+    }
+        // Reference spectra for different species combinations
+    if (cent >= 0.0f && cent < 100.0f) {
+        for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+            for (int idir = 0; idir < 2; ++idir) {
+                for (int icomb = 0; icomb < numSpeciesComb; ++icomb) {
+
+                    // Select the species in a and b
+                    int ispA = (idir == 0) ?
+                        speciesA[icomb] : speciesB[icomb];
+
+                    int ispB = (idir == 0) ?
+                        speciesB[icomb] : speciesA[icomb];
+
+                    double totalA = nTracksA[ieta][ispA];
+                    double totalB = nTracksB[ieta][ispB];
+
+                    if (totalA <= 0.0 || totalB <= 0.0)
+                        continue;
+
+                    for (int ipt = 0; ipt < KNPt; ++ipt) {
+                        double ptCenter = 0.5 * (ptEdges[ipt] + ptEdges[ipt + 1]);
+                        double nPtA = NA[ieta][ispA][ipt] / totalA;
+                        double nPtB = NB[ieta][ispB][ipt] / totalB;
+                        TmeanNPtComb[ieta][idir][icomb][0]->Fill(cent, ptCenter, nPtA);
+                        TmeanNPtComb[ieta][idir][icomb][1]->Fill(cent, ptCenter, nPtB);
+                    }
+                }
+            }
+        }
+    }
       histos.fill(HIST("NtracksPV_MeanpT"), coll.multNTracksPV(), sumWipti[kInclusiveIdx][0] / sumWi[kInclusiveIdx][0]);
   }
     PROCESS_SWITCH(MyPIDTask, processMean, "Calculate reference mean pT", true);
@@ -811,6 +969,12 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
         double sumWi2pti1[KNsp][KNEta]{};
         double N[KNsp][KNEta][KNPt]{};
         double pbar11Eta[KNEta]{};
+        double nTracksA[numEtaRanges][KNsp]{};
+        double nTracksB[numEtaRanges][KNsp]{};
+        double sumPtA[numEtaRanges][KNsp]{};
+        double sumPtB[numEtaRanges][KNsp]{};
+        double NA[numEtaRanges][KNsp][KNPt]{};
+        double NB[numEtaRanges][KNsp][KNPt]{};
         for (const auto& track : tracks) {
             auto sign = track.sign();
             float eta = track.eta();
@@ -825,6 +989,30 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
                 isKa && sign < 0, isKa && sign > 0, isKa,
                 isPr && sign < 0, isPr && sign > 0, isPr
             };
+            int iptGap = getPtBin(track.pt());
+
+            for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+                for (int isp = 0; isp < KNsp; ++isp) {
+                    if (!isSpecies[isp])
+                        continue;
+        // Subevent a
+                    if (eta > etaLwA[ieta] && eta < etaUpA[ieta]) {
+                        nTracksA[ieta][isp] += 1.0;
+                        sumPtA[ieta][isp] += track.pt();
+                        if (iptGap >= 0 && iptGap < KNPt) {
+                            NA[ieta][isp][iptGap] += 1.0;
+                        }
+                    }
+        // Subevent b
+                    if (eta > etaLwB[ieta] && eta < etaUpB[ieta]) {
+                        nTracksB[ieta][isp] += 1.0;
+                        sumPtB[ieta][isp] += track.pt();
+                        if (iptGap >= 0 && iptGap < KNPt) {
+                            NB[ieta][isp][iptGap] += 1.0;
+                        }
+                    }
+                }
+            }
             // calculate the mean pt per event. p11 and
             for (int isp = 0; isp < KNsp; ++isp) {
                 if (!isSpecies[isp])
@@ -850,6 +1038,105 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
             }
         }
         if (cent >= 0.0f && cent < 100.0f) {
+            // for <delta_n(pt) delta_[pt]> 
+            for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+                for (int isp = 0; isp < KNsp; ++isp) {
+                    double totalA = nTracksA[ieta][isp];
+                    double totalB = nTracksB[ieta][isp];
+                    if (totalA <= 0.0 || totalB <= 0.0)
+                        continue;
+                    // Event-wise mean pT
+                    double meanPtA = sumPtA[ieta][isp] / totalA;
+                    double meanPtB = sumPtB[ieta][isp] / totalB;
+                    // Find reference bins for mean pT
+                    int binA = refMeanPt[ieta][0]->FindBin(cent, isp);
+                    int binB = refMeanPt[ieta][1]->FindBin(cent, isp);
+                    // Check reference entries
+                    if (refMeanPt[ieta][0]->GetBinEntries(binA) <= 0 ||
+                        refMeanPt[ieta][1]->GetBinEntries(binB) <= 0)
+                        continue;
+                    // Calculate delta[pT]
+                    double deltaPtA = meanPtA - refMeanPt[ieta][0]->GetBinContent(binA);
+                    double deltaPtB = meanPtB - refMeanPt[ieta][1]->GetBinContent(binB);
+                    // Loop over pT bins
+                    for (int ipt = 0; ipt < KNPt; ++ipt) {
+                        double ptCenter = 0.5 * (ptEdges[ipt] + ptEdges[ipt + 1]);
+                        // Event-wise n(pT)
+                        double nPtA = NA[ieta][isp][ipt] / totalA;
+                        double nPtB = NB[ieta][isp][ipt] / totalB;
+
+                        // Find reference bins for n(pT)
+                        int binNPtA = refMeanNPt[ieta][0]->FindBin(cent, isp, ptCenter);
+                        int binNPtB = refMeanNPt[ieta][1]->FindBin(cent, isp, ptCenter);
+                        // Check reference entries
+                        if (refMeanNPt[ieta][0]->GetBinEntries(binNPtA) <= 0 ||
+                            refMeanNPt[ieta][1]->GetBinEntries(binNPtB) <= 0)
+                            continue;
+                        // Calculate delta n(pT)
+                        double deltaNPtA = nPtA - refMeanNPt[ieta][0]->GetBinContent(binNPtA);
+                        double deltaNPtB = nPtB - refMeanNPt[ieta][1]->GetBinContent(binNPtB);
+                        // ab
+                        Tnum[ieta][0]->Fill(cent, isp, ptCenter, deltaNPtA * deltaPtB);
+                        // ba
+                        Tnum[ieta][1]->Fill(cent, isp, ptCenter, deltaNPtB * deltaPtA);
+                    }
+                }
+            }
+            // <delta_n(pt)a delta_n(pt)b> for different particle combinations
+            for (int ieta = 0; ieta < numEtaRanges; ++ieta) {
+                for (int idir = 0; idir < 2; ++idir) {
+                    for (int icomb = 0; icomb < numSpeciesComb; ++icomb) {
+                        // Select species in a and b
+                        int ispA = (idir == 0) ?
+                            speciesA[icomb] : speciesB[icomb];
+                        int ispB = (idir == 0) ?
+                            speciesB[icomb] : speciesA[icomb];
+                        double totalA = nTracksA[ieta][ispA];
+                        double totalB = nTracksB[ieta][ispB];
+                        if (totalA <= 0.0 || totalB <= 0.0)
+                            continue;
+
+                        // Store fluctuations for all pT bins
+                        double deltaNA[KNPt]{};
+                        double deltaNB[KNPt]{};
+                        bool validBins = true;
+                        for (int ipt = 0; ipt < KNPt; ++ipt) {
+                            double ptCenter = 0.5 * (ptEdges[ipt] + ptEdges[ipt + 1]);
+                            // Event-wise n(pT)
+                            double nPtA = NA[ieta][ispA][ipt] / totalA;
+                            double nPtB = NB[ieta][ispB][ipt] / totalB;
+
+                            // Find reference bins
+                            int binA = refMeanNPtComb[ieta][idir][icomb][0]->FindBin(cent, ptCenter);   
+                            int binB = refMeanNPtComb[ieta][idir][icomb][1]->FindBin(cent, ptCenter);
+                            // Check reference entries
+                            if (refMeanNPtComb[ieta][idir][icomb][0]
+                                    ->GetBinEntries(binA) <= 0 ||
+                                refMeanNPtComb[ieta][idir][icomb][1]
+                                    ->GetBinEntries(binB) <= 0) {
+
+                                validBins = false;
+                                break;
+                            }
+
+                            // Calculate delta n(pT)
+                            deltaNA[ipt] = nPtA - refMeanNPtComb[ieta][idir][icomb][0]->GetBinContent(binA);
+                            deltaNB[ipt] = nPtB - refMeanNPtComb[ieta][idir][icomb][1]->GetBinContent(binB);
+                        }
+                        if (!validBins)
+                            continue;
+
+                        // Loop over all combinations of pT bins
+                        for (int iptA = 0; iptA < KNPt; ++iptA) {
+                            double ptCenterA = 0.5 * (ptEdges[iptA] + ptEdges[iptA + 1]);
+                            for (int iptB = 0; iptB < KNPt; ++iptB) {
+                                double ptCenterB = 0.5 * (ptEdges[iptB] + ptEdges[iptB + 1]);
+                                TnumSigma[ieta][idir][icomb]->Fill(cent, ptCenterA, ptCenterB, deltaNA[iptA] * deltaNB[iptB]);}
+                        }
+                    }
+                }
+            }
+
             int centBin = referenceProfile->GetXaxis()->FindBin(cent);
             int centBinNPt = referenceNPtProfile->GetXaxis()->FindBin(cent);
             // Loop over eta intervals
@@ -957,15 +1244,12 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
                     nTracksA += sumWi[isp][ieta];
                     sumPtA += sumWipti[isp][ieta];
                 }
-
                 // Eta range C (0 to 0.8)
                 for (int ieta = 5; ieta <= 8; ++ieta) {
                     nTracksC += sumWi[isp][ieta];
                     sumPtC += sumWipti[isp][ieta];
                 }
-
                 if (nTracksA > 0.0 && nTracksC > 0.0) {
-
                     // Event-wise mean pT
                     double meanPtA = sumPtA / nTracksA;
                     double meanPtC = sumPtC / nTracksC;
@@ -1030,15 +1314,12 @@ PROCESS_SWITCH(MyPIDTask, processBeforeSelection, "Fill QA before track selectio
                         // Numerator for each species
                         histos.fill(HIST("Prof_v0Numerator_Species"), cent, isp, ptCenter, deltaNPtA * deltaPtC);
                         histos.fill(HIST("Prof_v0MeanNPt_Species"), cent, isp, ptCenter, nPtA);
-                        if (isp == kInclusiveIdx) {
-                            histos.fill(HIST("Prof_v0Numerator"), cent, ptCenter, deltaNPtA * deltaPtC);
-                            histos.fill(HIST("Prof_v0MeanNPt"), cent, ptCenter, nPtA);
 
-                            if (cent >= 10.0f && cent < 20.0f && ipt == 4) {
-                                histos.fill(HIST("deltaNPtA_vs_deltaPtC"),deltaPtC, deltaNPtA);
-                                histos.fill(HIST("deltaNPtC_vs_deltaPtA"),deltaPtA, deltaNPtC);
-                            }
+                        if (cent >= 10.0f && cent < 20.0f && ipt == 4) {
+                            histos.fill(HIST("deltaNPtA_vs_deltaPtC"),deltaPtC, deltaNPtA);
+                            histos.fill(HIST("deltaNPtC_vs_deltaPtA"),deltaPtA, deltaNPtC);
                         }
+                        
                     }
                 }
             }
